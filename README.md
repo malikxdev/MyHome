@@ -11,7 +11,10 @@ Built because every other start page was either too noisy or wanted your data. T
 ### 📌 Pins & tabs
 - Organize links in a grid of named tabs (Dev, Research, Entertainment…) with `Alt+N` for a new pin and `Alt+T` for a new tab.
 - Right-click any pin to edit or resize it.
-- Your browser bookmark bar is imported automatically on first launch, and you can re-import anytime.
+- Pin icons stay visible; hide card backgrounds globally or per pin. Tabs support up to 200 pins.
+- Set one icon size for all pins, or arrange the current tab back into its grid with `Ctrl+Alt+Shift+A`.
+- The classic tab bar stays the default; try the macOS-style dock preview in Settings → Pins.
+- Import links from a selected bookmark folder in Settings → Pins.
 
 ### 🔍 Search
 - One box, your engine. Press `/` to jump in.
@@ -22,19 +25,22 @@ Built because every other start page was either too noisy or wanted your data. T
 - 32 built-in wallpapers that auto-match a color scheme, or use your own image/video.
 - 26 UI fonts (plus upload of your own `.ttf` / `.otf` / `.woff` / `.woff2`).
 - 25 clock styles, plus blur, brightness, and readability controls.
+- Optionally show the device’s current timezone beside the date.
 
 ### 🧩 Widgets
 - Weather, a daily quote, a notebook-style todo list, a focus timer, and animated particles — all toggleable in Settings → Widgets.
 - The timer supports milliseconds and multiple formats (`mm:ss.mmm`, `mm:ss`, `h:mm:ss`).
 
 ### 🖱 Move mode (free layout)
-- Press `Ctrl+Shift+M` to arrange every component on the page — drag to move, grab any corner or edge to resize in all 8 directions.
+- Press `Ctrl+Alt+Shift+M` to arrange page components — drag to move, grab any corner or edge to resize in all 8 directions. The pin grid stays fixed; move individual pin icons.
+- `Ctrl+Alt+Shift+G` toggles a placement guide; pin cards can also be hidden while you arrange them using the Layers panel.
 - The **Layers** panel (`Ctrl+Shift+L`) lists every element and pin, so you can bring anything forward or select it even when cards overlap.
 - Overlapping elements show a small picker on click so you can always reach what's underneath.
 - The properties and layers panels are draggable and auto-flip sides while you drag so they never block your work.
 
 ### 🔒 Private by design
-- All data stays in `localStorage` / `chrome.storage.local`. The only network requests are favicons, media you add, and the default wallpaper.
+- Dashboard data stays in `localStorage` / `chrome.storage.local`. Weather and quote widgets use their APIs; favicons, media you add, and the default wallpaper also load from the web.
+- Access to all websites is optional and requested only if you enable the site-wide font setting.
 - Export and re-import your entire config as JSON anytime.
 
 ---
@@ -47,7 +53,8 @@ Built because every other start page was either too noisy or wanted your data. T
 | `Alt+N` | Add a pin |
 | `Alt+T` | Add a tab |
 | `Ctrl+,` | Open/close settings |
-| `Ctrl+Shift+M` | Toggle move mode |
+| `Ctrl+Alt+Shift+M` | Toggle move mode |
+| `Ctrl+Alt+Shift+G` | Toggle placement grid |
 | `Ctrl+Shift+L` | Open/close layers |
 | `← → ↑ ↓` | Nudge the selected element |
 | `Esc` | Deselect / close / exit |

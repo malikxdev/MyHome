@@ -4,6 +4,7 @@
 (() => {
   "use strict";
 
+  const MAX_PINS_PER_TAB = 200;
   /* ---------- Defaults ---------- */
   const DEFAULT_ENGINES = [
     { id: "google", name: "Google", url: "https://www.google.com/search?q=" },
@@ -140,6 +141,7 @@
     theme: { ...DEFAULT_THEME },
     customBg: { image: null, url: DEFAULT_WALL_IMAGE, video: null, type: "static" },
     sliders: { blur: 0, bright: 100, tint: 30 },
+    visualMode: "luxury",
     particles: false,
     engines: DEFAULT_ENGINES.map((e) => ({ ...e })),
     defaultEngine: "google",
@@ -170,12 +172,19 @@
     searchPlaceholder: "Search…",
     searchTextAlign: "left",
     pinCols: 10,
+    pinStyleScope: "all",
+    pinCardVisible: true,
+    pinIconSize: 27,
+    dockStyle: "classic",
+    moveShowGrid: false,
+    moveShowPins: true,
+    showTimeZone: false,
     todo: [],
     todoDefaulted: false,
     todoX: 72,
     todoY: 40,
     onboarded: false,
-    fontEverywhere: true,
+    fontEverywhere: false,
     searchTarget: "new",
     weatherEnabled: false,
     weatherCity: "London",
@@ -287,6 +296,15 @@
     if (typeof state.searchPlaceholder !== "string" || !state.searchPlaceholder) state.searchPlaceholder = "Search…";
     if (!["left", "center", "right"].includes(state.searchTextAlign)) state.searchTextAlign = "left";
     if (typeof state.pinCols !== "number" || !(state.pinCols >= 4 && state.pinCols <= 20)) state.pinCols = 10;
+    if (typeof state.pinIconSize !== "number") state.pinIconSize = 27;
+    state.pinIconSize = clamp(16, 64, state.pinIconSize);
+    if (!["classic", "mac"].includes(state.dockStyle)) state.dockStyle = "classic";
+    if (!["all", "specific"].includes(state.pinStyleScope)) state.pinStyleScope = "all";
+    if (typeof state.pinCardVisible !== "boolean") state.pinCardVisible = true;
+    if (typeof state.moveShowGrid !== "boolean") state.moveShowGrid = false;
+    if (typeof state.moveShowPins !== "boolean") state.moveShowPins = true;
+    if (typeof state.showTimeZone !== "boolean") state.showTimeZone = false;
+    if (!["performance", "luxury"].includes(state.visualMode)) state.visualMode = "luxury";
     if (!Array.isArray(state.todo)) state.todo = [];
     if (typeof state.todoDefaulted !== "boolean") state.todoDefaulted = false;
     if (typeof state.todoX !== "number") state.todoX = 72;
@@ -294,7 +312,7 @@
     state.todoX = clamp(0, 100, state.todoX);
     state.todoY = clamp(0, 100, state.todoY);
     if (typeof state.onboarded !== "boolean") state.onboarded = false;
-    if (typeof state.fontEverywhere !== "boolean") state.fontEverywhere = true;
+    if (typeof state.fontEverywhere !== "boolean") state.fontEverywhere = false;
     if (!state.searchTarget) state.searchTarget = "new";
     if (typeof state.weatherEnabled !== "boolean") state.weatherEnabled = false;
     if (!state.weatherCity) state.weatherCity = "London";
@@ -381,7 +399,8 @@
   function tickClock() {
     const now = new Date();
     $("#time").textContent = fmtClock(now);
-    $("#dateLine").textContent = fmtDate(now);
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    $("#dateLine").textContent = fmtDate(now) + (state.showTimeZone && zone ? " · " + zone : "");
     const hr = now.getHours();
     let greet;
     if (hr < 5) greet = "Burning the midnight oil?";
@@ -401,6 +420,8 @@
   function applyVisuals() {
     const t = state.theme || DEFAULT_THEME;
     const r = document.documentElement.style;
+    const performanceMode = state.visualMode === "performance";
+    document.documentElement.classList.toggle("performance-mode", performanceMode);
     r.setProperty("--text", t.dark ? "#eef2ff" : "#2a2a2a");
     r.setProperty("--text-dim", t.dark ? "#aab3d0" : "#6a6460");
     r.setProperty("--accent", t.accent);
@@ -412,7 +433,7 @@
     const blur = state.sliders.blur || 0;
     const bright = state.sliders.bright || 100;
     let filter = `brightness(${bright}%)`;
-    if (blur > 0) filter += ` blur(${blur}px)`;
+    if (blur > 0 && !performanceMode) filter += ` blur(${blur}px)`;
 
     const bd = $("#backdrop");
     const vid = $("#bgVideo");
@@ -426,10 +447,11 @@
       if (vid.dataset.src !== state.customBg.video) {
         vid.src = state.customBg.video;
         vid.dataset.src = state.customBg.video;
-        vid.play().catch(() => {});
       }
       vid.style.display = "block";
       vid.style.filter = filter;
+      if (performanceMode) vid.pause();
+      else vid.play().catch(() => {});
     } else {
       vid.pause();
       vid.removeAttribute("src");
@@ -546,9 +568,24 @@
     });
     return css;
   }
-  function syncFontOverride() {
+  async function syncFontOverride() {
     if (!chrome.storage || !chrome.storage.local) return;
-    const payload = { enabled: !!state.fontEverywhere, family: currentFontFamilySelected(), face: customFacesCSS() };
+    const enabled = !!state.fontEverywhere &&
+      await chrome.permissions.contains({ origins: ["<all_urls>"] });
+    if (enabled) {
+      const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: ["home-font"] });
+      if (!scripts.length) await chrome.scripting.registerContentScripts([{
+          id: "home-font",
+          matches: ["<all_urls>"],
+          js: ["font-inject.js"],
+          runAt: "document_start",
+          allFrames: true,
+          persistAcrossSessions: true,
+        }]);
+    } else {
+      try { await chrome.scripting.unregisterContentScripts({ ids: ["home-font"] }); } catch (e) {}
+    }
+    const payload = { enabled, family: currentFontFamilySelected(), face: customFacesCSS() };
     chrome.storage.local.set({ fontOverride: payload }).catch(() => {});
   }
   function applyFont() {
@@ -592,11 +629,16 @@
     if (grid) grid.style.setProperty("--pin-cols", String(Math.max(4, Math.min(20, Math.round(state.pinCols || 10)))));
   }
 
+  function applyPinIconSize() {
+    document.documentElement.style.setProperty("--pin-icon-size", state.pinIconSize + "px");
+    $("#pinIconSizeValue").textContent = state.pinIconSize;
+  }
+
   /* ---------- Particles ---------- */
   function spawnParticles() {
     const wrap = $("#particles");
     wrap.innerHTML = "";
-    if (!state.particles) return;
+    if (!state.particles || state.visualMode === "performance") return;
     for (let i = 0; i < 34; i++) {
       const s = document.createElement("span");
       const size = 2 + Math.random() * 4;
@@ -771,13 +813,21 @@
 
   function renderDock() {
     const dock = $("#dock");
+    const macStyle = state.dockStyle === "mac";
+    dock.classList.toggle("mac-dock", macStyle);
     dock.innerHTML = "";
     state.tabs.forEach((t, idx) => {
-      const el = document.createElement("div");
+      const el = document.createElement("button");
+      el.type = "button";
       el.className = "tab" + (idx === state.activeTab ? " active" : "");
+      el.setAttribute("aria-pressed", String(idx === state.activeTab));
+      el.setAttribute("aria-label", t.name);
+      el.title = t.name;
       el.dataset.idx = idx;
       el.draggable = true;
-      el.innerHTML = `<span class="tab-name">${esc(t.name)}</span>`;
+      el.innerHTML = macStyle
+        ? `<span class="tab-icon" aria-hidden="true">${esc(String(t.name || "").trim().charAt(0).toUpperCase() || "⌂")}</span><span class="tab-name">${esc(t.name)}</span><span class="tab-indicator" aria-hidden="true"></span>`
+        : `<span class="tab-name">${esc(t.name)}</span>`;
       el.addEventListener("click", () => {
         state.activeTab = idx; saveState(); renderDock(); renderPins();
       });
@@ -795,9 +845,10 @@
         e.preventDefault();
         clearDragOver();
         if (dragTab !== null && dragTab !== idx) {
+          const active = currentTab();
           const [moved] = state.tabs.splice(dragTab, 1);
           state.tabs.splice(idx, 0, moved);
-          state.activeTab = state.tabs.indexOf(currentTab());
+          state.activeTab = state.tabs.indexOf(active);
           saveState(); renderDock(); renderPins(); renderTabManage();
         } else if (dragPin) {
           const from = state.tabs[dragPin.fromTab];
@@ -914,6 +965,9 @@
     pins.forEach((pin, idx) => {
       const a = document.createElement("a");
       a.className = "pin-cell";
+      const custom = state.pinStyleScope === "specific";
+      const showCard = custom && typeof pin.showCard === "boolean" ? pin.showCard : state.pinCardVisible;
+      a.classList.toggle("pin-no-card", !showCard);
       const sizeClass = pin.size === "w" ? " sp-w" : pin.size === "h" ? " sp-h" : pin.size === "b" ? " sp-b" : "";
       a.className += sizeClass;
       a.href = pin.url;
@@ -939,15 +993,15 @@
       const name = pin.name || pin.url;
       const isVideoBg = pin.bgType === "video";
       let inner = `<span class="pin-icon">${iconHtml || "<span style='font-size:18px'>🔗</span>"}</span><span class="pin-name">${esc(name)}</span>`;
-      if (isVideoBg && pin.bg) {
+      if (isVideoBg && pin.bg && showCard) {
         inner = `<video class="pin-bg-video" src="${pin.bg}" muted loop autoplay playsinline></video>` + inner;
-      } else if (pin.bg && !isVideoBg) {
+      } else if (pin.bg && !isVideoBg && showCard) {
         a.style.backgroundImage = `url('${pin.bg}')`;
-      } else if (sizeClass) {
+      } else if (sizeClass && showCard) {
         a.style.backgroundImage = brandGradient(pin.url);
       }
       a.innerHTML = inner;
-      if (isVideoBg && pin.bg) {
+      if (isVideoBg && pin.bg && showCard) {
         const v = a.querySelector("video");
         v.play().catch(() => {});
       }
@@ -983,6 +1037,14 @@
     });
   }
 
+  function arrangeCurrentPins() {
+    currentPins().forEach((pin) => delete pin.pp);
+    delete state.layout.pins;
+    clearSel();
+    saveState();
+    renderPins();
+  }
+
   /* ---------- Pin modal ---------- */
   let editingPinIdx = null;
   let pinIconMode = "auto";
@@ -1003,11 +1065,15 @@
     $("#pinBgUrl").value = "";
     if (pin) {
       pinSize = pin.size || "1";
+      $("#pinShowCard").checked = typeof pin.showCard === "boolean" ? pin.showCard : state.pinCardVisible;
       if (pin.bg) {
         if (pin.bgType === "video") { pinBgMode = "video"; $("#pinBgUrl").value = pin.bg; }
         else { pinBgMode = pin.bg.startsWith("data:") ? "upload" : "url"; pinBgData = pin.bg; $("#pinBgUrl").value = pinBgMode === "url" ? pin.bg : ""; }
       }
+    } else {
+      $("#pinShowCard").checked = state.pinCardVisible;
     }
+    $("#pinStyleOverrides").hidden = state.pinStyleScope !== "specific";
     renderPinSegs();
     $("#pinBackdrop").classList.add("open");
     $("#pinModal").classList.add("open");
@@ -1037,12 +1103,21 @@
     if (pinBgMode === "upload" && pinBgData) { bg = pinBgData; bgType = "upload"; }
     else if (pinBgMode === "url") { const u = $("#pinBgUrl").value.trim(); if (u) { bg = u; bgType = "url"; } }
     else if (pinBgMode === "video") { const u = $("#pinBgUrl").value.trim(); if (u) { bg = u; bgType = "video"; } }
-    const pin = { name, url, icon, size: pinSize === "1" ? null : pinSize, bg, bgType };
+    const previousPin = editingPinIdx !== null ? currentPins()[editingPinIdx] : null;
+    const pin = {
+      ...(previousPin && previousPin.pp ? { pp: previousPin.pp } : {}),
+      name, url, icon, size: pinSize === "1" ? null : pinSize, bg, bgType,
+    };
+    if (state.pinStyleScope === "specific") {
+      pin.showCard = $("#pinShowCard").checked;
+    } else if (previousPin) {
+      if (typeof previousPin.showCard === "boolean") pin.showCard = previousPin.showCard;
+    }
 
     const pins = currentPins();
     if (editingPinIdx !== null) pins[editingPinIdx] = pin;
     else {
-      if (pins.length >= 50) { await alert("Max 50 pins per tab."); return; }
+      if (pins.length >= MAX_PINS_PER_TAB) { await alert(`Max ${MAX_PINS_PER_TAB} pins per tab.`); return; }
       pins.push(pin);
     }
     saveState(); renderPins(); closePinModal();
@@ -1058,16 +1133,54 @@
     }
     return out;
   }
-  function importBookmarks() {
+  function bookmarkFolders(nodes, depth = 0, out = []) {
+    for (const node of nodes) {
+      if (!node.children) continue;
+      if (node.title) out.push({ id: node.id, title: `${"— ".repeat(depth)}${node.title}` });
+      bookmarkFolders(node.children, depth + (node.title ? 1 : 0), out);
+    }
+    return out;
+  }
+  function loadBookmarkFolders() {
+    const select = $("#bookmarkFolderSelect");
+    const importButton = $("#importBm");
+    if (!chrome.bookmarks) {
+      select.disabled = true;
+      importButton.disabled = true;
+      select.innerHTML = "<option value=\"\">Bookmarks unavailable</option>";
+      return;
+    }
+    chrome.bookmarks.getTree((tree) => {
+      if (chrome.runtime.lastError) {
+        select.disabled = true;
+        importButton.disabled = true;
+        select.innerHTML = "<option value=\"\">Bookmarks unavailable</option>";
+        return;
+      }
+      const folders = bookmarkFolders(tree || []);
+      select.replaceChildren();
+      if (!folders.length) {
+        select.add(new Option("No bookmark folders found", ""));
+        select.disabled = true;
+        importButton.disabled = true;
+        return;
+      }
+      folders.forEach((folder) => select.add(new Option(folder.title, folder.id)));
+      select.disabled = false;
+      importButton.disabled = false;
+    });
+  }
+  function importBookmarks(folderId) {
     return new Promise((resolve) => {
-      if (!chrome.bookmarks) { resolve(0); return; }
-      chrome.bookmarks.getTree((tree) => {
+      if (!chrome.bookmarks || !folderId) { resolve(null); return; }
+      chrome.bookmarks.getSubTree(folderId, (tree) => {
+        if (chrome.runtime.lastError || !tree || !tree.length) { resolve(null); return; }
         const urls = collectBookmarkUrls(tree);
         const pins = currentPins();
         const existing = new Set(pins.map((p) => p.url));
         let added = 0;
         for (const b of urls) {
-          if (pins.length >= 50) break;
+          if (pins.length >= MAX_PINS_PER_TAB) break;
           if (existing.has(b.url)) continue;
           pins.push({ name: b.title || b.url, url: b.url, icon: null, size: null, bg: null });
           existing.add(b.url); added++;
@@ -1424,7 +1537,7 @@
   const TUTORIAL_SLIDES = [
     { title: "Welcome to My Home", body: "A clean, fully customizable new-tab start page. Everything stays on your machine — no accounts, no tracking. Here's a quick tour.", icon: "🏠" },
     { title: "Search the web", body: "Press <b>/</b> to focus the search bar. Pick your default engine (Google, Bing, GitHub…) and style in Settings → Search.", icon: "🔍" },
-    { title: "Pins & tabs", body: "Your favorite links live in the grid. Right-click a pin to edit or resize it, press <b>Alt+N</b> to add one, and <b>Alt+T</b> for a new tab. Bookmarks import automatically on first launch.", icon: "📌" },
+    { title: "Pins & tabs", body: "Your favorite links live in the grid. Right-click a pin to edit or resize it, press <b>Alt+N</b> to add one, and <b>Alt+T</b> for a new tab. Import bookmarks from a folder in Settings → Pins.", icon: "📌" },
     { title: "Make it yours", body: "Open Settings from the gear icon (top-right) to change wallpaper, fonts, clock style, and more. Right-click any widget to configure it.", icon: "🎨" },
     { title: "You're all set", body: "Press <b>Ctrl+,</b> to open settings anytime, or <b>Ctrl+Shift+/</b> for the About page. Enjoy your Home!", icon: "🚀" }
   ];
@@ -1494,6 +1607,7 @@
   function syncParticlesUI() {
     if (!$("#particlesSeg")) return;
     $$("#particlesSeg button").forEach((b) => b.classList.toggle("active", (b.dataset.particles === "on") === state.particles));
+    $$("#visualModeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.visualMode));
   }
   function openWidgetMenu(id, x, y) {
     const meta = WIDGET_META[id];
@@ -1594,11 +1708,20 @@
     $("#searchTrans").value = state.searchTrans;
     $("#searchPlaceholder").value = state.searchPlaceholder || "Search…";
     $("#pinColsSlider").value = state.pinCols;
+    $("#pinIconSizeSlider").value = state.pinIconSize;
+    $("#pinStyleScope").value = state.pinStyleScope;
+    $("#pinCardVisible").checked = state.pinCardVisible;
+    $("#showTimeZone").checked = state.showTimeZone;
+    $("#moveShowGrid").checked = state.moveShowGrid;
+    $("#moveShowPins").checked = state.moveShowPins;
+    $$("#dockStyleSeg button").forEach((b) => b.classList.toggle("active", b.dataset.dockStyle === state.dockStyle));
     $$("#searchTextAlignSeg button").forEach((b) => b.classList.toggle("active", b.dataset.align === state.searchTextAlign));
 
     applyClockStyle();
     applyFont();
     applySearchStyle();
+    applyPinIconSize();
+    renderDock();
     renderGearPos();
     applyPanelPlacement();
     applyCompact();
@@ -1621,6 +1744,7 @@
   const HEADER_ICON = '<svg class="sh-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.6V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.6h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.6 1h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1z"/></svg>';
   function decorateHeaderIcons() {
     $$("#settingsPanel .setting-label, #settingsPanel .small-head").forEach((el) => {
+      if (el.querySelector("input, select, textarea, button")) return;
       if (el.dataset.iconized) return;
       el.dataset.iconized = "1";
       el.classList.add("has-icon");
@@ -1657,9 +1781,9 @@
   }
 
   /* ---------- Move mode & free layout ---------- */
-  const MV_KEYS = ["clock", "search", "pins", "dock", "focus", "weather", "quote", "todo"];
+  const MV_KEYS = ["clock", "search", "dock", "focus", "weather", "quote", "todo"];
   const MV_ELEM = {
-    clock: "#widgetClock", search: "#searchForm", pins: "#pinZone", dock: "#dock",
+    clock: "#widgetClock", search: "#searchForm", dock: "#dock",
     focus: "#focusWidget", weather: "#weatherWidget", quote: "#quoteWidget", todo: "#todoWidget"
   };
   function mvElem(k) { return document.querySelector(MV_ELEM[k]); }
@@ -2068,6 +2192,8 @@
   function syncMoveMode() {
     const on = !!state.moveMode;
     document.body.classList.toggle("move-mode", on);
+    document.body.classList.toggle("move-show-grid", on && state.moveShowGrid);
+    document.body.classList.toggle("move-hide-pins", on && !state.moveShowPins);
     $$("#mvSeg button").forEach((b) => b.classList.toggle("active", (b.dataset.mv === "on") === on));
     const lb = $("#btnLayers");
     if (lb) lb.style.display = on ? "" : "none";
@@ -2098,9 +2224,19 @@
       // Ignore when typing in a field.
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+      if (e.ctrlKey && e.altKey && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        arrangeCurrentPins();
+        return;
+      }
+      if (e.ctrlKey && e.altKey && e.shiftKey && e.key.toLowerCase() === "m") {
         e.preventDefault();
         state.moveMode = !state.moveMode; saveState(); syncMoveMode();
+        return;
+      }
+      if (e.ctrlKey && e.altKey && e.shiftKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        state.moveShowGrid = !state.moveShowGrid; saveState(); syncMoveMode();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "l") {
@@ -2283,6 +2419,7 @@
     applyFont();
     applySearchStyle();
     applyPinCols();
+    applyPinIconSize();
     applyPanelPlacement();
     spawnParticles();
     applyWidgets();
@@ -2473,6 +2610,7 @@
 
     $("#clockFormatSelect").addEventListener("change", (e) => { state.clockFormat = e.target.value; saveState(); tickClock(); });
     $("#dateFormatSelect").addEventListener("change", (e) => { state.dateFormat = e.target.value; saveState(); tickClock(); });
+    $("#showTimeZone").addEventListener("change", (e) => { state.showTimeZone = e.target.checked; saveState(); tickClock(); });
     $("#clockStyleSelect").addEventListener("change", (e) => { state.clockStyle = e.target.value; saveState(); renderSettings(); });
     $("#fontSelect").addEventListener("change", (e) => { state.font = e.target.value; saveState(); renderSettings(); });
     $("#searchStyleSelect").addEventListener("change", (e) => { state.searchStyle = e.target.value; saveState(); renderSettings(); });
@@ -2509,11 +2647,21 @@
 
     // toggles
     $$("#particlesSeg button").forEach((b) => b.addEventListener("click", () => { state.particles = b.dataset.particles === "on"; saveState(); renderSettings(); spawnParticles(); }));
+    $$("#visualModeSeg button").forEach((b) => b.addEventListener("click", () => {
+      state.visualMode = b.dataset.mode;
+      saveState(); applyVisuals(); spawnParticles(); renderSettings();
+    }));
     $$("#focusSeg button").forEach((b) => b.addEventListener("click", () => { state.focusEnabled = b.dataset.focus === "on"; saveState(); renderSettings(); applyFocusVisibility(); }));
     $$("#searchAlign button").forEach((b) => b.addEventListener("click", () => { state.searchAlign = b.dataset.align; saveState(); renderSettings(); }));
-    $$("#fontEverywhereSeg button").forEach((b) => b.addEventListener("click", () => {
-      state.fontEverywhere = b.dataset.fe === "on";
-      saveState(); renderSettings(); syncFontOverride();
+    $$("#fontEverywhereSeg button").forEach((b) => b.addEventListener("click", async () => {
+      const enabled = b.dataset.fe === "on";
+      if (enabled) {
+        const granted = await chrome.permissions.request({ origins: ["<all_urls>"] });
+        if (!granted) return;
+      }
+      state.fontEverywhere = enabled;
+      saveState(); renderSettings(); await syncFontOverride();
+      if (!enabled) await chrome.permissions.remove({ origins: ["<all_urls>"] });
     }));
     $$("#singleHomeSeg button").forEach((b) => b.addEventListener("click", () => {
       state.singleHome = b.dataset.sh === "on";
@@ -2620,6 +2768,22 @@
 
     // pin tile width
     $("#pinColsSlider").addEventListener("input", (e) => { state.pinCols = +e.target.value; applyPinCols(); saveState(); });
+    $("#pinIconSizeSlider").addEventListener("input", (e) => {
+      state.pinIconSize = +e.target.value;
+      applyPinIconSize();
+      saveState();
+    });
+    $("#arrangePinsBtn").addEventListener("click", arrangeCurrentPins);
+    $$("#dockStyleSeg button").forEach((b) => b.addEventListener("click", () => {
+      state.dockStyle = b.dataset.dockStyle;
+      saveState();
+      renderDock();
+      $$("#dockStyleSeg button").forEach((button) => button.classList.toggle("active", button === b));
+    }));
+    $("#pinStyleScope").addEventListener("change", (e) => { state.pinStyleScope = e.target.value; saveState(); renderPins(); });
+    $("#pinCardVisible").addEventListener("change", (e) => { state.pinCardVisible = e.target.checked; saveState(); renderPins(); });
+    $("#moveShowGrid").addEventListener("change", (e) => { state.moveShowGrid = e.target.checked; saveState(); syncMoveMode(); });
+    $("#moveShowPins").addEventListener("change", (e) => { state.moveShowPins = e.target.checked; saveState(); syncMoveMode(); });
 
     // search typed-text alignment
     $$("#searchTextAlignSeg button").forEach((b) => b.addEventListener("click", () => { state.searchTextAlign = b.dataset.align; saveState(); renderSettings(); }));
@@ -2630,9 +2794,10 @@
 
     // bookmarks
     $("#importBm").addEventListener("click", async () => {
-      const added = await importBookmarks();
-      await alert(`Imported ${added} bookmark(s) into "${currentTab().name}".`);
+      const added = await importBookmarks($("#bookmarkFolderSelect").value);
+      await alert(added === null ? "Could not read that bookmark folder." : `Imported ${added} bookmark(s) into "${currentTab().name}".`);
     });
+    loadBookmarkFolders();
 
     // pin modal
     $("#pinClose").addEventListener("click", closePinModal);
@@ -2710,11 +2875,7 @@
       }
     });
 
-    // one-time onboarding: auto-import bookmarks and show the tutorial
-    if (!state.onboarded) {
-      setTimeout(async () => { try { await importBookmarks(); } catch (e) {} }, 600);
-      openTutorial();
-    }
+    if (!state.onboarded) openTutorial();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
