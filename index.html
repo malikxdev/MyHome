@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>My Home</title>
-  <link rel="stylesheet" href="styles.css?v=1.8.0" />
+  <link rel="stylesheet" href="styles.css?v=1.9.0" />
 </head>
 <body>
   <svg height="0" width="0" style="position:absolute" aria-hidden="true">
@@ -61,7 +61,7 @@
     </section>
 
     <!-- Dock (taskbar style) -->
-    <section class="dock no-scrollbar" id="dock" data-widget="dock"></section>
+    <section class="dock no-scrollbar" id="dock" data-widget="dock" role="group" aria-label="Pin tabs"></section>
 
     <div class="widgets-grid">
       <section class="widgets" id="focusWidget" data-widget="focus">
@@ -119,7 +119,7 @@
         <span class="brand-mark">
           <svg viewBox="0 0 24 24"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z"/></svg>
         </span>
-        My Home <em class="ver">v1.8.0</em>
+        My Home <em class="ver">v1.9.0</em>
       </span>
       <span class="settings-head-actions">
         <button class="icon-btn small" id="settingsAbout" title="About My Home" aria-label="About My Home">
@@ -152,11 +152,32 @@
         <div class="settings-head small-head"><span>Pins & Tabs</span></div>
         <button class="pill-btn full" id="cfgAddPin">+ Add pin to current tab</button>
         <button class="pill-btn ghost full" id="btnManageTabs" style="margin-top:8px">Manage tabs & pins…</button>
+        <button class="pill-btn ghost full" id="arrangePinsBtn" style="margin-top:8px">Arrange current tab pins</button>
+        <div class="setting-hint">Shortcut: Ctrl+Alt+Shift+A. Keeps pin order and tile sizes.</div>
         <label class="setting-label inline" style="margin-top:12px">Tile width (columns per row)</label>
         <div class="bg-sliders">
           <label>Narrow <input type="range" id="pinColsSlider" min="4" max="20" step="1" value="10" /></label>
         </div>
         <div class="setting-hint">More columns = smaller tiles. Tile sizes (1×1 / 2×1 / 1×2 / 2×2) work on any layout.</div>
+        <label class="setting-label inline" style="margin-top:12px">Pin icon size</label>
+        <div class="bg-sliders">
+          <label>Small <input type="range" id="pinIconSizeSlider" min="16" max="64" step="1" value="27" /></label>
+        </div>
+        <div class="setting-hint"><span id="pinIconSizeValue">27</span> px · applies to every pin.</div>
+        <label class="setting-label inline" style="margin-top:12px">Tab dock style</label>
+        <div class="seg" id="dockStyleSeg">
+          <button data-dock-style="classic" class="active">Classic (default)</button>
+          <button data-dock-style="mac">macOS dock (Preview)</button>
+        </div>
+        <label class="setting-label inline" style="margin-top:12px">Pin style scope</label>
+        <select class="select-input" id="pinStyleScope">
+          <option value="all">Apply to all pins</option>
+          <option value="specific">Customize specific pins</option>
+        </select>
+        <div id="pinGlobalStyle">
+          <label class="setting-label inline"><input type="checkbox" id="pinCardVisible" checked /> Show pin cards</label>
+        </div>
+        <div class="setting-hint">Specific mode lets each pin override these defaults in its edit panel.</div>
       </div>
 
       <div class="setting-group">
@@ -170,8 +191,9 @@
 
       <div class="setting-group">
         <label class="setting-label">Bookmarks</label>
-        <button class="pill-btn full" id="importBm">Import from Bookmarks Bar</button>
-        <div class="setting-hint">On first launch your bookmarks are imported automatically. Use the button above to re-import at any time (new pins only, duplicates are skipped).</div>
+        <select class="select-input" id="bookmarkFolderSelect" aria-label="Bookmark folder to import"><option>Loading folders…</option></select>
+        <button class="pill-btn full" id="importBm" style="margin-top:8px" disabled>Import selected folder</button>
+        <div class="setting-hint">Choose a bookmark folder to add its links to the current tab. Existing links are skipped.</div>
       </div>
     </div>
 
@@ -192,6 +214,15 @@
     </div>
 
     <div class="settings-tab-panel" id="panel-appearance">
+      <div class="setting-group">
+        <label class="setting-label">Visual mode</label>
+        <div class="seg" id="visualModeSeg" role="group" aria-label="Visual mode">
+          <button type="button" data-mode="performance">Performance</button>
+          <button type="button" data-mode="luxury" class="active">Luxury</button>
+        </div>
+        <div class="setting-hint">Performance reduces motion and visual effects; Luxury keeps the full look.</div>
+      </div>
+
       <div class="setting-group">
         <label class="setting-label">Custom theme</label>
         <div class="theme-colors">
@@ -241,7 +272,7 @@
           <button data-fe="on">Enabled</button>
           <button data-fe="off" class="active">Disabled</button>
         </div>
-        <div class="setting-hint">When enabled, the selected font is forced on every website (adds all-site access).</div>
+        <div class="setting-hint">When enabled, Chrome will ask for access to all websites so the selected font can be applied there. Reload open pages to apply it.</div>
       </div>
 
       <div class="setting-group">
@@ -252,6 +283,8 @@
       <div class="setting-group">
         <label class="setting-label">Date format</label>
         <select class="select-input" id="dateFormatSelect"></select>
+        <label class="setting-label inline"><input type="checkbox" id="showTimeZone" /> Show device timezone</label>
+        <div class="setting-hint">Uses the timezone configured by your device; updates automatically when it changes.</div>
       </div>
 
       <div class="setting-group">
@@ -409,7 +442,9 @@
           <button data-mv="on">On</button>
           <button data-mv="off" class="active">Off</button>
         </div>
-        <div class="setting-hint">Turn on to drag, resize, and arrange any element (clock, search, pins, dock, widgets). Placements are saved.</div>
+        <div class="setting-hint">Move the clock, search, dock, widgets, and individual pin icons. The pin grid itself stays fixed.</div>
+        <label class="setting-label inline"><input type="checkbox" id="moveShowGrid" /> Show placement grid (Ctrl+Alt+Shift+G)</label>
+        <label class="setting-label inline"><input type="checkbox" id="moveShowPins" checked /> Show pin cards while moving</label>
       </div>
 
       <div class="setting-group">
@@ -458,6 +493,10 @@
         <button data-size="h">1×2</button>
         <button data-size="b">2×2</button>
       </div>
+    </div>
+    <div class="setting-group" id="pinStyleOverrides" hidden>
+      <label class="setting-label">This pin’s appearance</label>
+      <label class="setting-label inline"><input type="checkbox" id="pinShowCard" checked /> Show card background</label>
     </div>
     <div class="setting-group">
       <label class="setting-label">Tile background</label>
@@ -560,7 +599,7 @@
       <div class="about-hero">
         <span class="brand-mark about-mark"><svg viewBox="0 0 24 24"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z"/></svg></span>
         <h1>My Home</h1>
-        <span class="about-version">v1.8.0</span>
+        <span class="about-version">v1.9.0</span>
         <p class="about-desc">A clean, fully customizable new-tab start page.</p>
       </div>
 
@@ -571,6 +610,16 @@
         <div class="about-feature"><strong>Local-first</strong><span>Everything stays on your machine.</span></div>
       </div>
 
+      <section class="about-contributors" aria-labelledby="contributorsTitle">
+        <h3 id="contributorsTitle">Contributors</h3>
+        <div class="about-features">
+          <div class="about-feature"><strong>Zara</strong></div>
+          <div class="about-feature"><strong>Mahnoor</strong></div>
+          <div class="about-feature"><strong>Zyar</strong></div>
+          <div class="about-feature"><strong>Shahzaib</strong></div>
+        </div>
+      </section>
+
       <div class="about-shortcuts">
         <h3>Keyboard shortcuts</h3>
         <div class="about-ks"><code>/</code><span>focus search</span></div>
@@ -579,7 +628,8 @@
         <div class="about-ks"><code>Ctrl+,</code><span>settings</span></div>
         <div class="about-ks"><code>Esc</code><span>close</span></div>
         <div class="about-ks"><code>Ctrl+Shift+/</code><span>about</span></div>
-        <div class="about-ks"><code>Ctrl+Shift+M</code><span>toggle move mode</span></div>
+        <div class="about-ks"><code>Ctrl+Alt+Shift+M</code><span>toggle move mode</span></div>
+        <div class="about-ks"><code>Ctrl+Alt+Shift+G</code><span>toggle placement grid</span></div>
         <div class="about-ks"><code>Ctrl+Shift+L</code><span>open/close layers</span></div>
         <div class="about-ks"><code>Esc</code><span>deselect / exit move mode</span></div>
         <div class="about-ks"><code>← → ↑ ↓</code><span>nudge selected element</span></div>
@@ -663,6 +713,6 @@
     </div>
   </aside>
 
-  <script src="app.js?v=1.8.0"></script>
+  <script src="app.js?v=1.9.0"></script>
 </body>
 </html>
