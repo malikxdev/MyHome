@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "My Home",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "A customizable new-tab start page for developers and creatives.",
   "chrome_url_overrides": {
     "newtab": "index.html"
@@ -9,18 +9,15 @@
   "permissions": [
     "storage",
     "bookmarks",
-    "tabs"
+    "tabs",
+    "scripting"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "https://api.weatherapi.com/*",
+    "https://dummyjson.com/*"
   ],
-  "content_scripts": [
-    {
-      "matches": ["<all_urls>"],
-      "js": ["font-inject.js"],
-      "run_at": "document_start",
-      "all_frames": true
-    }
+  "optional_host_permissions": [
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"
